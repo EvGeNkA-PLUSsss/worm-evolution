@@ -1,0 +1,7 @@
+﻿# служебное
+node_modules/
+*.log
+
+# локальные отладочные кадры
+shot*.png
+motion-*.png

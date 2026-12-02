@@ -1,0 +1,843 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Червячная эволюция</title>
+<style>
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;overflow:hidden;background:#05070f;color:#e8f1ff;
+    font-family:ui-sans-serif,system-ui,"Segoe UI",Roboto,sans-serif;
+    -webkit-font-smoothing:antialiased}
+  canvas#stage{position:fixed;inset:0;display:block}
+
+  #ui{position:fixed;inset:0;pointer-events:none}
+  .panel{background:rgba(9,15,28,.62);border:1px solid rgba(120,200,255,.13);
+    backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-radius:16px}
+
+  /* верхняя строка */
+  .topbar{position:absolute;top:20px;left:24px;right:24px;display:flex;
+    justify-content:space-between;align-items:flex-start}
+  .brand-title{font-size:13px;letter-spacing:.34em;text-transform:uppercase;
+    color:#9ec7e8;font-weight:600}
+  .brand-sub{margin-top:7px;font-size:11.5px;color:#5c7695;letter-spacing:.02em}
+  .gen{text-align:right;padding:12px 20px 10px}
+  .gen-num{font-size:40px;line-height:.95;font-weight:750;color:#6ef0cf;
+    font-variant-numeric:tabular-nums;
+    text-shadow:0 0 26px rgba(110,240,207,.45)}
+  .gen-label{margin-top:5px;font-size:10px;letter-spacing:.28em;
+    text-transform:uppercase;color:#5c7695}
+
+  /* статистика */
+  .stats{position:absolute;top:104px;left:24px;padding:12px 16px;min-width:186px}
+  .stat{display:flex;justify-content:space-between;align-items:baseline;
+    gap:18px;padding:4px 0}
+  .stat+.stat{border-top:1px solid rgba(120,200,255,.08)}
+  .stat .k{font-size:10.5px;letter-spacing:.16em;text-transform:uppercase;
+    color:#5c7695}
+  .stat .v{font-size:15px;font-variant-numeric:tabular-nums;color:#dceaff;
+    font-weight:600}
+  .stat .v.rec{color:#ffd166}
+  .stat .v.best{color:#6ef0cf}
+
+  #chart{position:absolute;top:246px;left:24px;width:218px;height:66px;
+    opacity:.95}
+
+  /* нижняя панель */
+  .bottom{position:absolute;left:50%;bottom:22px;transform:translateX(-50%);
+    display:flex;flex-direction:column;align-items:center;gap:9px}
+  .controls{display:flex;align-items:center;gap:8px;padding:9px 12px;
+    pointer-events:auto}
+  button{appearance:none;border:1px solid rgba(120,200,255,.16);
+    background:rgba(18,28,46,.7);color:#cfe2f7;font:inherit;font-size:12.5px;
+    padding:8px 13px;border-radius:10px;cursor:pointer;letter-spacing:.02em;
+    transition:background .15s,border-color .15s,color .15s,transform .1s}
+  button:hover{background:rgba(30,46,72,.85);border-color:rgba(110,240,207,.45)}
+  button:active{transform:translateY(1px)}
+  button.on{background:rgba(110,240,207,.14);border-color:rgba(110,240,207,.6);
+    color:#6ef0cf}
+  .speeds{display:flex;gap:4px;padding:0 2px}
+  .speeds button{padding:8px 9px;min-width:42px}
+  .sep{width:1px;height:22px;background:rgba(120,200,255,.12);margin:0 3px}
+  .hint{font-size:10.5px;color:#4d637d;letter-spacing:.05em;
+    text-shadow:0 1px 8px #05070f}
+  .hint kbd{font-family:ui-monospace,Consolas,monospace;color:#7f9cbb;
+    background:rgba(120,200,255,.08);border-radius:4px;padding:1px 4px}
+
+  /* баннер поколения */
+  #banner{position:fixed;left:50%;top:26%;transform:translate(-50%,-50%);
+    pointer-events:none;font-size:clamp(26px,4.4vw,52px);font-weight:800;
+    letter-spacing:.14em;text-transform:uppercase;color:#eaf6ff;
+    text-shadow:0 0 40px rgba(110,240,207,.55),0 0 90px rgba(167,139,250,.35);
+    opacity:0;transition:opacity .35s}
+  #banner.show{opacity:.92}
+  .mode-tag{position:absolute;left:50%;top:96px;transform:translateX(-50%);
+    font-size:11px;letter-spacing:.3em;text-transform:uppercase;color:#ffd166;
+    opacity:0;transition:opacity .3s}
+  .mode-tag.show{opacity:1}
+</style>
+</head>
+<body>
+<canvas id="stage"></canvas>
+
+<div id="ui">
+  <div class="topbar">
+    <div>
+      <div class="brand-title">Червячная эволюция</div>
+      <div class="brand-sub">24 червя · храповое трение · отбор турниром</div>
+    </div>
+    <div class="gen panel">
+      <div class="gen-num" id="genNum">1</div>
+      <div class="gen-label">поколение</div>
+    </div>
+  </div>
+
+  <div class="stats panel">
+    <div class="stat"><span class="k">рекорд</span><span class="v rec" id="sRecord">—</span></div>
+    <div class="stat"><span class="k">лучший</span><span class="v best" id="sBest">—</span></div>
+    <div class="stat"><span class="k">средний</span><span class="v" id="sMean">—</span></div>
+  </div>
+
+  <canvas id="chart"></canvas>
+
+  <div class="bottom">
+    <div class="controls panel">
+      <button id="btnPause" title="Пауза (пробел)">⏸</button>
+      <div class="speeds" id="speeds">
+        <button data-speed="1">×1</button>
+        <button data-speed="2" class="on">×2</button>
+        <button data-speed="4">×4</button>
+        <button data-speed="12">×12</button>
+      </div>
+      <div class="sep"></div>
+      <button id="btnSkip" title="Досчитать поколение мгновенно (N)">Пропустить</button>
+      <button id="btnRecord" title="Забег рекордсмена (R)">Рекордсмен</button>
+      <button id="btnReset" title="Начать эволюцию с нуля">Сброс</button>
+    </div>
+    <div class="hint">пробел — пауза · N — пропустить поколение · R — рекордсмен</div>
+  </div>
+
+  <div class="mode-tag" id="modeTag">забег рекордсмена · ×1</div>
+</div>
+
+<div id="banner"></div>
+
+<script src="core.js"></script>
+<script>
+(function () {
+  'use strict';
+  const CFG = Worms.CFG;
+  const PX_PER_M = 100;                 // 100 «пикселей» = 1 метр
+  const STEP_MS = 1000 / 60;
+  const LANE_GAP = 30;                  // расстояние между дорожками, в мировых px
+
+  const stage = document.getElementById('stage');
+  const ctx = stage.getContext('2d');
+  const chartCv = document.getElementById('chart');
+  const chartCtx = chartCv.getContext('2d');
+
+  let W = 0, H = 0, DPR = 1;
+  let evo, creatures = [], stepIndex = 0;
+  let speed = 2, paused = false, recordMode = false;
+  let acc = 0, lastTime = 0;
+  let seed = (Date.now() ^ 0x5f3759df) >>> 0;
+  let uiRecord = 0;
+
+  const cam = { x: 0, y: 0, s: 1, tx: 0, ts: 1 };
+  const stars = [];
+  const dust = [];
+
+  /* ── утилиты ──────────────────────────────────────────────── */
+  const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+  const fmt = px => (px / PX_PER_M).toFixed(1) + ' м';
+
+  function laneY(i, total) {
+    return (i - (total - 1) / 2) * LANE_GAP;
+  }
+
+  function resize() {
+    DPR = Math.min(2, window.devicePixelRatio || 1);
+    W = window.innerWidth; H = window.innerHeight;
+    stage.width = Math.floor(W * DPR);
+    stage.height = Math.floor(H * DPR);
+    stage.style.width = W + 'px';
+    stage.style.height = H + 'px';
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+
+    chartCv.width = Math.floor(218 * DPR);
+    chartCv.height = Math.floor(66 * DPR);
+    chartCtx.setTransform(DPR, 0, 0, DPR, 0, 0);
+
+    stars.length = 0;
+    const n = Math.round((W * H) / 14000);
+    for (let i = 0; i < n; i++) {
+      stars.push({
+        x: Math.random() * W,
+        y: Math.random() * H * 0.75,
+        r: Math.random() * 1.3 + 0.25,
+        a: Math.random() * 0.55 + 0.12,
+        depth: Math.random() * 0.8 + 0.15
+      });
+    }
+  }
+
+  /* ── мир ──────────────────────────────────────────────────── */
+  function newEvolution() {
+    evo = new Worms.Evolution({ rng: Worms.makeRng(seed), popSize: 24 });
+    recordMode = false;
+    uiRecord = 0;
+    document.getElementById('modeTag').classList.remove('show');
+    resetGeneration();
+  }
+
+  function resetGeneration() {
+    const pop = evo.popSize;
+    creatures = evo.population.map((g, i) => new Worms.Creature(g, 0, laneY(i, pop)));
+    stepIndex = 0;
+    dust.length = 0;
+    snapCamera();
+    updateHud();
+  }
+
+  function stepAll() {
+    for (let i = 0; i < creatures.length; i++) creatures[i].step();
+    stepIndex++;
+    spawnDust();
+  }
+
+  function stepWorld() {
+    if (recordMode) {
+      if (stepIndex >= CFG.episodeSteps) {       // забег рекордсмена зациклен
+        creatures = [new Worms.Creature(evo.bestEver.genome, 0, 0)];
+        stepIndex = 0;
+        return;
+      }
+    } else if (stepIndex >= CFG.episodeSteps) {
+      endGeneration();
+      return;
+    }
+    if (creatures.length) stepAll();
+  }
+
+  function endGeneration() {
+    for (let i = 0; i < creatures.length; i++) {
+      uiRecord = Math.max(uiRecord, creatures[i].meanX() - creatures[i].meanStart);
+    }
+    const stats = evo.nextGeneration(creatures.map(c => c.fitness));
+    showBanner('поколение ' + (evo.generation - 1), stats);
+    resetGeneration();
+    drawChart();
+  }
+
+  function skipGeneration() {
+    if (recordMode) return;
+    while (stepIndex < CFG.episodeSteps) stepAll();
+    endGeneration();
+  }
+
+  /* ── пыль из-под червя ────────────────────────────────────── */
+  function spawnDust() {
+    if (paused || speed > 4) return;
+    if (dust.length > 170) return;
+    for (let c = 0; c < creatures.length; c++) {
+      const cr = creatures[c];
+      if (cr.hue === undefined) continue;
+      const pts = cr.points;
+      for (let i = 0; i < pts.length; i++) {
+        const p = pts[i];
+        if (p.y < cr.groundY - 2.5) continue;
+        const vx = p.x - p.px;
+        if (Math.abs(vx) < 2.5 || Math.random() > 0.035) continue;
+        dust.push({
+          x: p.x, y: p.y,
+          vx: -vx * 0.28 + (Math.random() - 0.5) * 0.7,
+          vy: -Math.random() * 1.1 - 0.2,
+          life: 1, hue: cr.hue
+        });
+      }
+    }
+  }
+
+  /* ── камера ───────────────────────────────────────────────── */
+  function cameraTarget() {
+    let leadX = 0, minX = Infinity, maxX = -Infinity, sum = 0;
+    for (let i = 0; i < creatures.length; i++) {
+      const c = creatures[i];
+      const mx = c.meanX();
+      sum += mx;
+      if (mx > maxX) maxX = mx;
+      if (mx < minX) minX = mx;
+    }
+    if (!creatures.length) return { x: 0, s: 1 };
+    leadX = maxX;
+
+    const spread = Math.max(240, maxX - minX);
+    const fitV = (H - 200) / Math.max(1, LANE_GAP * (creatures.length - 1));
+    const fitH = (W * 0.92) / (spread + 260);
+    const s = clamp(Math.min(fitV, fitH, 1.05), 0.58, 1.05);
+    const x = leadX - (0.18 * W) / s - 30;
+    return { x: x, s: s };
+  }
+
+  function snapCamera() {
+    const t = cameraTarget();
+    cam.x = t.x; cam.s = t.s;
+  }
+
+  function updateCamera() {
+    const t = cameraTarget();
+    const k = recordMode ? 0.12 : 0.085;
+    cam.x += (t.x - cam.x) * k;
+    cam.s += (t.s - cam.s) * 0.06;
+    cam.tx = t.x; cam.ts = t.s;
+  }
+
+  const toScreen = (x, y) => [(x - cam.x) * cam.s + W * 0.5,
+                              (y - cam.y) * cam.s + H * 0.52];
+
+  /* ── отрисовка фона ───────────────────────────────────────── */
+  function drawSky() {
+    const g = ctx.createLinearGradient(0, 0, 0, H);
+    g.addColorStop(0, '#060b18');
+    g.addColorStop(0.45, '#0a1226');
+    g.addColorStop(1, '#0d1830');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H);
+
+    // луна
+    const mx = W * 0.78, my = H * 0.17;
+    const mg = ctx.createRadialGradient(mx, my, 0, mx, my, 130);
+    mg.addColorStop(0, 'rgba(190,225,255,.20)');
+    mg.addColorStop(0.25, 'rgba(160,200,255,.07)');
+    mg.addColorStop(1, 'rgba(160,200,255,0)');
+    ctx.fillStyle = mg;
+    ctx.beginPath(); ctx.arc(mx, my, 130, 0, 6.283); ctx.fill();
+    ctx.fillStyle = 'rgba(214,235,255,.85)';
+    ctx.beginPath(); ctx.arc(mx, my, 26, 0, 6.283); ctx.fill();
+
+    // звёзды с лёгким параллаксом
+    const px = cam.x * 0.004;
+    for (let i = 0; i < stars.length; i++) {
+      const st = stars[i];
+      let x = (st.x - px * st.depth) % W;
+      if (x < 0) x += W;
+      ctx.globalAlpha = st.a * (0.75 + 0.25 * Math.sin(i * 1.7));
+      ctx.fillStyle = '#cfe6ff';
+      ctx.beginPath(); ctx.arc(x, st.y, st.r, 0, 6.283); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function drawHills() {
+    // дальний хребет
+    const par = cam.x * 0.06;
+    for (let layer = 0; layer < 2; layer++) {
+      const base = H * (0.62 + layer * 0.08);
+      const amp = 90 - layer * 30;
+      const k = 0.0016 + layer * 0.0012;
+      ctx.beginPath();
+      ctx.moveTo(0, H);
+      for (let x = 0; x <= W; x += 12) {
+        const wx = x + par * (1 + layer);
+        const y = base
+          - Math.sin(wx * k) * amp
+          - Math.sin(wx * k * 2.7 + 1.3) * amp * 0.35;
+        ctx.lineTo(x, y);
+      }
+      ctx.lineTo(W, H);
+      ctx.closePath();
+      ctx.fillStyle = layer === 0 ? 'rgba(12,24,46,.85)' : 'rgba(9,18,34,.95)';
+      ctx.fill();
+    }
+  }
+
+  function drawTracks() {
+    const left = cam.x - (W * 0.5) / cam.s - 60;
+    const right = cam.x + (W * 0.5) / cam.s + 60;
+
+    for (let i = 0; i < creatures.length; i++) {
+      const wy = laneY(i, creatures.length);
+      const y1 = toScreen(0, wy)[1];
+      if (y1 < -40 || y1 > H + 40) continue;
+
+      ctx.strokeStyle = 'rgba(120,190,255,.13)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      const ax = toScreen(left, wy), bx = toScreen(right, wy);
+      ctx.moveTo(ax[0], ax[1]); ctx.lineTo(bx[0], bx[1]);
+      ctx.stroke();
+
+      // отметки дистанции
+      const step = 100;
+      const first = Math.ceil(left / step) * step;
+      const showLabels = i === 0;
+      for (let wx = first; wx < right; wx += step) {
+        const sx = toScreen(wx, wy)[0];
+        const big = wx % 500 === 0;
+        ctx.strokeStyle = big ? 'rgba(120,190,255,.20)' : 'rgba(120,190,255,.07)';
+        ctx.beginPath();
+        ctx.moveTo(sx, y1 - (big ? 4 : 2));
+        ctx.lineTo(sx, y1 + (big ? 4 : 2));
+        ctx.stroke();
+        if (big && showLabels) {
+          ctx.fillStyle = 'rgba(120,170,220,.38)';
+          ctx.font = '9px ui-monospace,Consolas,monospace';
+          ctx.fillText(Math.round(wx / PX_PER_M) + ' м', sx + 3, y1 + 13);
+        }
+      }
+    }
+
+    // стартовая линия
+    const topY = toScreen(0, laneY(0, creatures.length))[1];
+    const botY = toScreen(0, laneY(creatures.length - 1, creatures.length))[1];
+    const sx0 = toScreen(0, 0)[0];
+    if (sx0 > -20 && sx0 < W + 20) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(110,240,207,.30)';
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([5, 7]);
+      ctx.beginPath();
+      ctx.moveTo(sx0, topY - 12);
+      ctx.lineTo(sx0, botY + 8);
+      ctx.stroke();
+      ctx.restore();
+      ctx.fillStyle = 'rgba(110,240,207,.45)';
+      ctx.font = '9px ui-monospace,Consolas,monospace';
+      ctx.fillText('СТАРТ', sx0 + 4, topY - 16);
+    }
+  }
+
+  /* ── отрисовка червя ──────────────────────────────────────── */
+  function bodyOutline(pts, radius) {
+    const n = pts.length;
+    const top = [], bot = [];
+    for (let i = 0; i < n; i++) {
+      const p = pts[i];
+      let ax, ay;
+      if (i === 0) { ax = pts[1][0] - p[0]; ay = pts[1][1] - p[1]; }
+      else if (i === n - 1) { ax = p[0] - pts[n - 2][0]; ay = p[1] - pts[n - 2][1]; }
+      else { ax = pts[i + 1][0] - pts[i - 1][0]; ay = pts[i + 1][1] - pts[i - 1][1]; }
+      const l = Math.hypot(ax, ay) || 1;
+      const t = i / (n - 1);
+      const r = radius * (0.56 + 0.44 * Math.sin(Math.PI * (0.12 + 0.82 * t)));
+      const nx = -ay / l, ny = ax / l;
+      top.push([p[0] + nx * r, p[1] + ny * r]);
+      bot.push([p[0] - nx * r, p[1] - ny * r]);
+    }
+    return { top: top, bot: bot };
+  }
+
+  function traceOutline(top, bot) {
+    ctx.beginPath();
+    ctx.moveTo(top[0][0], top[0][1]);
+    for (let i = 1; i < top.length - 1; i++) {
+      const mx = (top[i][0] + top[i + 1][0]) / 2;
+      const my = (top[i][1] + top[i + 1][1]) / 2;
+      ctx.quadraticCurveTo(top[i][0], top[i][1], mx, my);
+    }
+    ctx.lineTo(top[top.length - 1][0], top[top.length - 1][1]);
+    ctx.lineTo(bot[bot.length - 1][0], bot[bot.length - 1][1]);
+    for (let i = bot.length - 2; i > 0; i--) {
+      const mx = (bot[i][0] + bot[i - 1][0]) / 2;
+      const my = (bot[i][1] + bot[i - 1][1]) / 2;
+      ctx.quadraticCurveTo(bot[i][0], bot[i][1], mx, my);
+    }
+    ctx.closePath();
+  }
+
+  function drawTrail(c) {
+    const tr = c._trail;
+    if (!tr || tr.length < 2) return;
+    ctx.beginPath();
+    for (let i = 0; i < tr.length; i++) {
+      const s = toScreen(tr[i].x, tr[i].y);
+      i ? ctx.lineTo(s[0], s[1]) : ctx.moveTo(s[0], s[1]);
+    }
+    ctx.strokeStyle = 'hsla(' + c.hue + ',90%,65%,.13)';
+    ctx.lineWidth = Math.max(1, 2.4 * cam.s);
+    ctx.lineCap = 'round';
+    ctx.stroke();
+  }
+
+  function drawWorm(c, isLeader, isBest, dim) {
+    const pts = c.points.map(p => toScreen(p.x, p.y));
+    let bad = false;
+    for (let i = 0; i < pts.length; i++) {
+      if (!isFinite(pts[i][0]) || !isFinite(pts[i][1])) { bad = true; break; }
+    }
+    if (bad) return;
+
+    // шлейф последних кадров
+    if (!c._trail) c._trail = [];
+    const headW = c.points[c.points.length - 1];
+    c._trail.push({ x: headW.x, y: headW.y });
+    if (c._trail.length > 14) c._trail.shift();
+    if (isLeader || isBest) drawTrail(c);
+
+    const radius = Math.max(1.2, 7 * cam.s);
+    const hp = pts[pts.length - 1];
+    const hue = c.hue;
+    const sat = isBest ? 96 : 82;
+    const light = isBest ? 66 : (isLeader ? 58 : 47);
+    const outline = bodyOutline(pts, radius);
+
+    ctx.save();
+    ctx.globalAlpha = dim;
+
+    // тело
+    traceOutline(outline.top, outline.bot);
+    if (isBest) {
+      ctx.shadowColor = 'hsl(' + hue + ',95%,60%)';
+      ctx.shadowBlur = 30 * cam.s;
+    } else if (isLeader) {
+      ctx.shadowColor = 'hsl(' + hue + ',90%,55%)';
+      ctx.shadowBlur = 14 * cam.s;
+    }
+    const grd = ctx.createLinearGradient(pts[0][0], pts[0][1], hp[0], hp[1]);
+    grd.addColorStop(0, 'hsl(' + hue + ',' + sat + '%,' + (light - 12) + '%)');
+    grd.addColorStop(0.6, 'hsl(' + hue + ',' + sat + '%,' + light + '%)');
+    grd.addColorStop(1, 'hsl(' + hue + ',' + sat + '%,' + (light + 10) + '%)');
+    ctx.fillStyle = grd;
+    ctx.fill();
+    ctx.shadowBlur = 0;
+
+    // сегменты-рёбрышки
+    if (cam.s > 0.3) {
+      ctx.globalAlpha = dim * 0.34;
+      ctx.strokeStyle = 'rgba(8,14,26,.9)';
+      ctx.lineWidth = Math.max(0.7, radius * 0.2);
+      for (let i = 1; i < outline.top.length - 1; i++) {
+        ctx.beginPath();
+        ctx.moveTo(outline.top[i][0], outline.top[i][1]);
+        ctx.lineTo(outline.bot[i][0], outline.bot[i][1]);
+        ctx.stroke();
+      }
+      ctx.globalAlpha = dim;
+    }
+
+    // блик по спине
+    ctx.globalAlpha = dim * 0.45;
+    ctx.strokeStyle = 'rgba(255,255,255,.7)';
+    ctx.lineWidth = Math.max(0.6, radius * 0.22);
+    ctx.beginPath();
+    for (let i = 0; i < outline.top.length; i++) {
+      const tx = outline.top[i][0] * 0.72 + pts[i][0] * 0.28;
+      const ty = outline.top[i][1] * 0.72 + pts[i][1] * 0.28;
+      i ? ctx.lineTo(tx, ty) : ctx.moveTo(tx, ty);
+    }
+    ctx.stroke();
+    ctx.globalAlpha = dim;
+
+    // глаза
+    if (cam.s > 0.4) {
+      const n = pts.length;
+      const head = pts[n - 1], prev = pts[n - 2];
+      const ang = Math.atan2(head[1] - prev[1], head[0] - prev[0]);
+      const nx = -Math.sin(ang), ny = Math.cos(ang);
+      const ex = head[0] - Math.cos(ang) * radius * 0.1;
+      const ey = head[1] - Math.sin(ang) * radius * 0.1;
+      const off = radius * 0.4;
+      const er = Math.max(1, radius * 0.36);
+      for (let s = -1; s <= 1; s += 2) {
+        const px = ex + nx * off * s, py = ey + ny * off * s;
+        ctx.fillStyle = '#f7fbff';
+        ctx.beginPath(); ctx.arc(px, py, er, 0, 6.283); ctx.fill();
+        ctx.fillStyle = '#0b1220';
+        ctx.beginPath();
+        ctx.arc(px + Math.cos(ang) * er * 0.4, py + Math.sin(ang) * er * 0.4,
+                er * 0.54, 0, 6.283);
+        ctx.fill();
+        if (er > 2.2) {
+          ctx.fillStyle = 'rgba(255,255,255,.85)';
+          ctx.beginPath();
+          ctx.arc(px + Math.cos(ang) * er * 0.2 - er * 0.2,
+                  py + Math.sin(ang) * er * 0.2 - er * 0.2, er * 0.16, 0, 6.283);
+          ctx.fill();
+        }
+      }
+    }
+    ctx.restore();
+  }
+
+  function drawDust() {
+    for (let i = dust.length - 1; i >= 0; i--) {
+      const d = dust[i];
+      d.x += d.vx;
+      d.y += d.vy;
+      d.vy += 0.02;
+      d.life -= 0.022;
+      if (d.life <= 0) { dust.splice(i, 1); continue; }
+      const s = toScreen(d.x, d.y);
+      ctx.globalAlpha = d.life * 0.5;
+      ctx.fillStyle = 'hsl(' + d.hue + ',80%,70%)';
+      ctx.beginPath();
+      ctx.arc(s[0], s[1], Math.max(0.6, 1.8 * cam.s * d.life), 0, 6.283);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  /* ── мини-карта гонки ─────────────────────────────────────── */
+  function drawRaceStrip() {
+    if (!creatures.length || recordMode) return;
+    const pad = 30, y = H - 128, w = W - pad * 2;
+    let max = 1;
+    for (let i = 0; i < creatures.length; i++) {
+      max = Math.max(max, creatures[i].meanX() - creatures[i].meanStart);
+    }
+    max = Math.max(max, 200);
+
+    ctx.fillStyle = 'rgba(9,15,28,.5)';
+    ctx.beginPath(); ctx.roundRect(pad, y, w, 14, 7); ctx.fill();
+    ctx.strokeStyle = 'rgba(120,200,255,.10)';
+    ctx.lineWidth = 1; ctx.stroke();
+
+    let leader = -1, leadX = -Infinity;
+    for (let i = 0; i < creatures.length; i++) {
+      const c = creatures[i];
+      const d = c.meanX() - c.meanStart;
+      const t = clamp(d / max, 0, 1);
+      const x = pad + 7 + t * (w - 14);
+      if (d > leadX) { leadX = d; leader = i; }
+      ctx.fillStyle = 'hsla(' + c.hue + ',85%,62%,' +
+        (i === leader ? '.95' : '.42') + ')';
+      ctx.beginPath();
+      ctx.arc(x, y + 7, i === leader ? 4.2 : 3, 0, 6.283);
+      ctx.fill();
+    }
+    ctx.fillStyle = 'rgba(160,190,220,.55)';
+    ctx.font = '10px ui-monospace,Consolas,monospace';
+    ctx.fillText('0', pad - 2, y - 5);
+    ctx.textAlign = 'right';
+    ctx.fillText((max / PX_PER_M).toFixed(1) + ' м', pad + w + 2, y - 5);
+    ctx.textAlign = 'left';
+  }
+
+  /* ── график прогресса ─────────────────────────────────────── */
+  function drawChart() {
+    const w = 218, h = 66;
+    chartCtx.clearRect(0, 0, w, h);
+    const hist = evo.history;
+    chartCtx.fillStyle = 'rgba(9,15,28,.55)';
+    chartCtx.strokeStyle = 'rgba(120,200,255,.13)';
+    chartCtx.lineWidth = 1;
+    chartCtx.beginPath(); chartCtx.roundRect(0.5, 0.5, w - 1, h - 1, 11);
+    chartCtx.fill(); chartCtx.stroke();
+    if (hist.length < 2) return;
+
+    let max = 1;
+    for (let i = 0; i < hist.length; i++) max = Math.max(max, hist[i].best);
+
+    const x0 = 8, x1 = w - 8, y0 = 10, y1 = h - 9;
+    const px = i => x0 + (i / (hist.length - 1)) * (x1 - x0);
+    const py = v => y1 - (v / max) * (y1 - y0);
+
+    // заливка под лучшим
+    chartCtx.beginPath();
+    chartCtx.moveTo(px(0), y1);
+    for (let i = 0; i < hist.length; i++) chartCtx.lineTo(px(i), py(hist[i].best));
+    chartCtx.lineTo(px(hist.length - 1), y1);
+    chartCtx.closePath();
+    const grd = chartCtx.createLinearGradient(0, y0, 0, y1);
+    grd.addColorStop(0, 'rgba(110,240,207,.30)');
+    grd.addColorStop(1, 'rgba(110,240,207,0)');
+    chartCtx.fillStyle = grd;
+    chartCtx.fill();
+
+    // средний
+    chartCtx.beginPath();
+    for (let i = 0; i < hist.length; i++) {
+      const X = px(i), Y = py(hist[i].mean);
+      i ? chartCtx.lineTo(X, Y) : chartCtx.moveTo(X, Y);
+    }
+    chartCtx.strokeStyle = 'rgba(167,139,250,.75)';
+    chartCtx.lineWidth = 1.2;
+    chartCtx.stroke();
+
+    // лучший
+    chartCtx.beginPath();
+    for (let i = 0; i < hist.length; i++) {
+      const X = px(i), Y = py(hist[i].best);
+      i ? chartCtx.lineTo(X, Y) : chartCtx.moveTo(X, Y);
+    }
+    chartCtx.strokeStyle = '#6ef0cf';
+    chartCtx.lineWidth = 1.6;
+    chartCtx.stroke();
+  }
+
+  /* ── отрисовка сцены ──────────────────────────────────────── */
+  function render() {
+    drawSky();
+    drawHills();
+    drawTracks();
+
+    // определяем лидера и «лучшего из живущих»
+    let leader = -1, leadD = -Infinity, bestI = -1, bestFit = -Infinity;
+    for (let i = 0; i < creatures.length; i++) {
+      const c = creatures[i];
+      const d = c.meanX() - c.meanStart;
+      if (d > leadD) { leadD = d; leader = i; }
+      if (c.fitness > bestFit) { bestFit = c.fitness; bestI = i; }
+    }
+
+    // черви: сначала все тускло, потом лидер поверх
+    for (let i = 0; i < creatures.length; i++) {
+      if (i === leader) continue;
+      drawWorm(creatures[i], false, false, 0.62);
+    }
+    if (leader >= 0) {
+      drawWorm(creatures[leader], true, recordMode || creatures.length === 1, 1);
+      // подпись лидера
+      if (!recordMode && cam.s > 0.34) {
+        const c = creatures[leader];
+        const head = toScreen(c.points[c.points.length - 1].x,
+                              c.points[c.points.length - 1].y);
+        ctx.fillStyle = 'rgba(110,240,207,.9)';
+        ctx.font = '600 11px ui-monospace,Consolas,monospace';
+        const label = fmt(leadD);
+        ctx.fillText(label, head[0] + 12, head[1] - 10);
+      }
+    }
+
+    drawDust();
+    drawRaceStrip();
+  }
+
+  /* ── HUD ──────────────────────────────────────────────────── */
+  function updateHud() {
+    document.getElementById('genNum').textContent = evo.generation;
+    document.getElementById('sRecord').textContent = uiRecord > 0 ? fmt(uiRecord) : '—';
+
+    let bestNow = 0;
+    for (let i = 0; i < creatures.length; i++) {
+      bestNow = Math.max(bestNow, creatures[i].meanX() - creatures[i].meanStart);
+    }
+    document.getElementById('sBest').textContent = bestNow > 0 ? fmt(bestNow) : '—';
+
+    const last = evo.history[evo.history.length - 1];
+    document.getElementById('sMean').textContent =
+      last ? fmt(Math.max(0, last.mean)) : '—';
+  }
+
+  let bannerTimer = 0;
+  function showBanner(text, stats) {
+    const b = document.getElementById('banner');
+    b.textContent = text;
+    b.classList.add('show');
+    clearTimeout(bannerTimer);
+    bannerTimer = setTimeout(() => b.classList.remove('show'), 620);
+  }
+
+  /* ── управление ───────────────────────────────────────────── */
+  function setPaused(p) {
+    paused = p;
+    document.getElementById('btnPause').textContent = p ? '▶' : '⏸';
+  }
+
+  function setSpeed(v) {
+    speed = v;
+    document.querySelectorAll('#speeds button').forEach(b => {
+      b.classList.toggle('on', Number(b.dataset.speed) === v);
+    });
+    if (recordMode) {
+      document.getElementById('modeTag').textContent = 'забег рекордсмена · ×1';
+      speed = 1;
+    }
+  }
+
+  function toggleRecord() {
+    if (!evo.bestEver.genome) return;
+    recordMode = !recordMode;
+    const tag = document.getElementById('modeTag');
+    if (recordMode) {
+      creatures = [new Worms.Creature(evo.bestEver.genome, 0, 0)];
+      stepIndex = 0;
+      dust.length = 0;
+      speed = 1;
+      document.querySelectorAll('#speeds button').forEach(b => b.classList.remove('on'));
+      tag.classList.add('show');
+      snapCamera();
+    } else {
+      tag.classList.remove('show');
+      resetGeneration();
+      setSpeed(2);
+    }
+    updateHud();
+  }
+
+  document.getElementById('btnPause').onclick = () => setPaused(!paused);
+  document.getElementById('btnSkip').onclick = () => { if (!recordMode) skipGeneration(); };
+  document.getElementById('btnRecord').onclick = toggleRecord;
+  document.getElementById('btnReset').onclick = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    newEvolution();
+    setPaused(false);
+    setSpeed(2);
+    drawChart();
+  };
+  document.querySelectorAll('#speeds button').forEach(b => {
+    b.onclick = () => { if (!recordMode) setSpeed(Number(b.dataset.speed)); };
+  });
+
+  window.addEventListener('keydown', e => {
+    if (e.code === 'Space') { e.preventDefault(); setPaused(!paused); }
+    else if (e.key === 'n' || e.key === 'N' || e.key === 'т') { if (!recordMode) skipGeneration(); }
+    else if (e.key === 'r' || e.key === 'R' || e.key === 'к') toggleRecord();
+    else if (e.key >= '1' && e.key <= '4' && !recordMode) {
+      setSpeed([1, 2, 4, 12][Number(e.key) - 1]);
+    }
+  });
+
+  window.addEventListener('resize', resize);
+
+  /* ── главный цикл ─────────────────────────────────────────── */
+  function frame(now) {
+    const dt = Math.min(120, now - lastTime || STEP_MS);
+    lastTime = now;
+
+    if (!paused) {
+      acc += dt * (recordMode ? 1 : speed);
+      let guard = 0;
+      while (acc >= STEP_MS && guard < 60) {
+        stepWorld();
+        acc -= STEP_MS;
+        guard++;
+      }
+      if (guard >= 60) acc = 0;
+    }
+
+    updateCamera();
+    render();
+    updateHud();
+    requestAnimationFrame(frame);
+  }
+
+  /* ── старт ────────────────────────────────────────────────── */
+  resize();
+  newEvolution();
+  drawChart();
+  lastTime = performance.now();
+  requestAnimationFrame(frame);
+
+  /* отладочный хук: позволяет гонять эволюцию из консоли/автотестов */
+  window.__evo = {
+    get evo() { return evo; },
+    skip: skipGeneration,
+    setSpeed: setSpeed,
+    setPaused: setPaused,
+    toggleRecord: toggleRecord,
+    state() {
+      return {
+        generation: evo.generation,
+        record: evo.bestEver.fitness,
+        creatures: creatures.length,
+        step: stepIndex,
+        recordMode: recordMode,
+        history: evo.history.length
+      };
+    }
+  };
+})();
+</script>
+</body>
+</html>
